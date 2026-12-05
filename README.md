@@ -10,6 +10,7 @@
 - **Lazy values:** attribute caches, decoded text, and tag indexes are allocated or computed only when first read.
 - **Interned tag names:** common ASCII names and their void/raw-text flags are matched in one open-addressed probe, without temporary lowercase strings or `Map` lookups.
 - **Targeted selectors:** candidate tag lists are precomputed at compilation; mutable queries visit only elements and skip subtrees that cannot match.
+- **Borrowed views:** `attributes()` reads through the cached pairs instead of copying a map, and `walk` moves a cursor over node ids without allocating per node.
 - **Zero-copy reads:** hot loops use unchecked code-unit access where bounds are already guaranteed, and clean text spans are copied with one bounded substring write.
 
 On a 157 KB Wikipedia page, `justjavac/html` parses in about **240 µs natively** — roughly **20× faster** than the next-fastest MoonBit parser and over **440× faster** than the WHATWG-conforming one — and it is also the fastest on the JS and Wasm backends. The library is 100% MoonBit, with no C code. Detailed numbers, methodology, and the optimization log live in [`benchmark/README.md`](benchmark/README.md).
@@ -51,6 +52,33 @@ for node in doc.children() {
   }
 }
 ```
+
+### Attributes
+
+```mbt
+let link = doc.find("link").unwrap()
+let attrs = link.attributes()          // borrowed view, copies nothing
+attrs.length()                         // 2
+attrs.get("rel")                       // Some("canonical")
+attrs.has("REL")                       // true, lookups ignore ASCII case
+attrs.each(fn(name, value) { println("\{name}=\{value}") })
+let map = attrs.to_map()               // explicit copy when a Map is needed
+```
+
+`Attributes` borrows the document's cached `[name, value, ...]` pairs and stays valid as long as the document does. Names are lowercase and values are entity-decoded. `to_map` is the only operation that allocates a map; mutating that map does not affect the document.
+
+### Walking a tree
+
+```mbt
+let mut elements = 0
+doc.walk(fn(cursor) {
+  if cursor.element() is Some(element) {
+    elements += 1
+  }
+})
+```
+
+`walk` visits every descendant in document order, the root excluded. A cursor is a small value: moving one allocates nothing, so a full walk creates no per-node heap objects. Navigate with `first_child`, `next_sibling`, and `parent`, inspect a position with `kind()`, and materialize a handle with `element()` or `node()` only where content is actually needed. `children()` remains the convenient choice for small trees, at the cost of one handle per child.
 
 ### Selectors
 

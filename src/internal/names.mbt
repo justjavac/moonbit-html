@@ -62,6 +62,25 @@ fn same_name(source : String, from : Int32, name : String) -> Bool {
 }
 
 ///|
+/// ASCII case-insensitive comparison of a source slice with a lowercase name.
+///
+/// The slice is compared in place, without interning or allocating.
+fn same_ascii(source : String, from : Int32, to : Int32, name : String) -> Bool {
+  if to - from != name.length() {
+    return false
+  }
+  let mut i = 0
+  while i < name.length() {
+    if lower_ascii(unsafe_code_at(source, from + i)) !=
+      name.unsafe_get(i).to_int() {
+      return false
+    }
+    i += 1
+  }
+  true
+}
+
+///|
 /// Build the intern table from a list of known names.
 fn make_table(names : Array[String]) -> NameTable {
   let slots = Array::make(MASK + 1, None)

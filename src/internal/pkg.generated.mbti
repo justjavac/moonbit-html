@@ -28,6 +28,8 @@ pub fn find_from(String, String, Int32) -> Int32
 
 pub fn find_pair(Array[String], String, stride? : Int32) -> Int32
 
+pub fn find_pair_ci(Array[String], String, stride? : Int32) -> Int32
+
 pub fn flags(String) -> Int32
 
 pub fn foreign(Tree, Int32) -> Bool
@@ -148,6 +150,8 @@ pub struct Tree {
   from : Array[Int32]
   to : Array[Int32]
   head : Array[Int32]
+  mut counts : Array[Int32]?
+  mut ranks : Array[Int32]?
   mut pairs : Array[Array[String]?]?
   mut attrs : Array[Map[String, String]?]?
   mut tags : Map[String, Array[Int32]]?
