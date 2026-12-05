@@ -8,7 +8,7 @@ Measurements use `moon bench --release`; each reported time is the runner's mean
 
 Compared versions:
 
-- `justjavac/html` 0.1.3 (this module)
+- `justjavac/html` 0.1.3 (the run recorded in the tables below; 0.2.0 keeps the same parser and changes only the attribute and traversal API)
 - `moonbit-community/html` 0.2.4
 - `bobzhang/html_parser` 0.2.3
 
@@ -81,6 +81,25 @@ The second pass was measured by A/B alternation in a single session: baseline an
 
 ¹ The first A/B round exposed a JS-only regression: the bounded search called `String::indexOf` without an end, so entity checks on short text nodes scanned far into the rest of the document. It was replaced with a bounded `charCodeAt` scan; the 20% figure is from a focused four-round re-measurement after the fix.
 
+The third pass targeted the two costs that dominate the remaining profiles: interning a tag name twice per element, and rescanning a parent's children for every `:nth-*` candidate. It was measured the same way — baseline and optimized sources swapped in place within one session — on an i7-13650HX Windows host. Native timings drift by up to 40% between runs on that machine, so the ratios below are from adjacent pairs; a further native round agreed in direction but drifted thermally.
+
+| Workload | native | wasm-gc |
+| --- | ---: | ---: |
+| parse | 13% faster | 9% faster |
+| parse, tag-dense input | 9% faster | within noise |
+| parse, attribute-dense input | 22% faster | 15% faster |
+| structural selector (`li:nth-child(2n+1)`) | 91% faster | 84% faster |
+| tag-only selector | within noise | within noise |
+| parse and read all attributes/text | within noise | 5% faster |
+
+The two backends are reported because they are the ones the library ships for; JS is covered by the correctness suite only. The two columns come from separate A/B rounds, so the gap between them on the structural selector reflects run-to-run drift, not a backend effect — both show the same direction.
+
+The three changes:
+
+- Close tags compare the source slice against the open element names with `same_ascii` and intern only when that scan fails, so a well-formed document no longer interns every tag twice. Names are still interned in the rare case where ASCII case folding is not enough, e.g. `</foreignobject>` closing `<foreignObject>`.
+- `:nth-*` without `of_type` reads a lazily built sibling index (`ranks` per node, `counts` per parent) instead of rescanning the parent's children for every candidate. The index costs one pass over the tree on the first structural query and nothing when no structural selector is used; `of_type` still scans, since a per-name rank would need a map per parent.
+- Quoted attribute values are scanned directly for the first 32 code units and only fall back to the vectorized search for longer values, which removes a search call per attribute.
+
 The retained optimizations are:
 
 - Attribute pair and `Map` caches are allocated only on their first use, rather than for every potential node during parsing.
@@ -91,10 +110,22 @@ The retained optimizations are:
 - `text()` performs a bounded entity precheck and copies clean spans with one `write_substring`, using the core library's bounded search on every target.
 - Mutable queries push only element nodes on the DFS stack, build attribute maps on first use, and skip subtrees when the selector's candidate tags cannot match.
 - Candidate tag lists are computed when a selector is compiled, not on every query.
-- `:nth-*` and sibling combinators scan the parent's children directly without allocating and filtering sibling arrays.
+- `:nth-*` and sibling combinators scan the parent's children directly without allocating and filtering sibling arrays; `:nth-child` and `:nth-last-child` then moved to the lazy sibling index described above.
 - Single-code-unit searches delegate to the core library's `StringView::find` on every target; see "Search implementation" below.
 
-Two experiments without stable gains were reverted: replacing checked array writes with `unsafe_set`, and replacing the foreign-content `Bool?` with an integer state.
+Three experiments without stable gains were reverted: replacing checked array writes with `unsafe_set`, replacing the foreign-content `Bool?` with an integer state, and storing intern slots as `Array[String]` with an empty-string sentinel instead of `Array[String?]`. Two more were reverted after measuring the fourth pass: pre-sizing the `children()` array from a first count (array growth is not what that call costs — the per-child `Node` allocation is), and reserving the parse columns instead of filling them (`Array::make` of the initial capacity does not show up in the total). A sixth was reverted as redundant: lowercasing attribute names through a dedicated slice helper, because the core library's `String::to_lower` already returns the receiver unchanged when no uppercase code unit is present. Building the sibling index during the parse instead of lazily was also reverted: it cost 13% of parse time on tag-dense input, while the lazy build is free until a structural selector is used.
+
+The remaining costs were object-model bound rather than fixable locally. A full `children()` walk of the fixture cost 292 µs on native but 39 µs on wasm-gc, and `mutable.parse` cost 708 µs against 329 µs for `parse`: both were dominated by one heap object per node, which the native allocator charges roughly an order of magnitude more for than the wasm-gc allocator.
+
+The fourth pass therefore changed the API rather than the parser. `Element::attributes` returns a borrowed `Attributes` view over the cached pairs instead of a copied `Map`, and `Document::walk` / `Element::walk` move a `Cursor` over node ids, so a traversal allocates nothing per node. Both were measured within one session, old path against new path on the same document:
+
+| Workload | native | wasm-gc |
+| --- | ---: | ---: |
+| read all attributes, view vs map copy | 736 µs vs 987 µs (−25%) | 843 µs vs 897 µs (−6%) |
+| full tree walk, cursor vs `children()` | 86 µs vs 285 µs (−70%) | 10.2 µs vs 42.3 µs (−76%) |
+
+The view wins more on native because a `Map` copy is one allocation per element plus one per entry; the cursor wins on both backends because it removes the per-node handle entirely. Packing the nine parse columns into one array remains untaken: it buys about 15% of parse time at the cost of the readable one-field-per-column layout.
+
 
 ## Search implementation
 

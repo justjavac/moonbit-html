@@ -614,20 +614,34 @@ fn match_pseudo(tree : Tree, id : Int32, rule : Pseudo) -> Bool {
     Is(selector) => matches(tree, id, selector)
     Nth(a~, b~, last~, of_type~) => {
       let parent = tree.parent[id]
-      let mut at = 0
-      let mut total = 0
-      let mut current = parent + 1
-      while current < tree.stop[parent] {
-        if tree.kind[current] == Kind::Element &&
-          (!of_type || tree.name[current] == tree.name[id]) {
-          total += 1
-          if current == id {
-            at = total
+      let index = if of_type {
+        let mut at = 0
+        let mut total = 0
+        let mut current = parent + 1
+        while current < tree.stop[parent] {
+          if tree.kind[current] == Kind::Element &&
+            tree.name[current] == tree.name[id] {
+            total += 1
+            if current == id {
+              at = total
+            }
           }
+          current = tree.stop[current]
         }
-        current = tree.stop[current]
+        if last {
+          total - at + 1
+        } else {
+          at
+        }
+      } else {
+        sibling_index(tree)
+        let at = tree.ranks.unwrap()[id]
+        if last {
+          tree.counts.unwrap()[parent] - at + 1
+        } else {
+          at
+        }
       }
-      let index = if last { total - at + 1 } else { at }
       if a == 0 {
         return index == b
       }

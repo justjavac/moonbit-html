@@ -23,6 +23,8 @@ pub struct Tree {
   from : Array[Int32]
   to : Array[Int32]
   head : Array[Int32]
+  mut counts : Array[Int32]?
+  mut ranks : Array[Int32]?
   mut pairs : Array[Array[String]?]?
   mut attrs : Array[Map[String, String]?]?
   mut tags : Map[String, Array[Int32]]?
@@ -61,6 +63,8 @@ fn Builder::new(source : String, foreign : Bool) -> Builder {
     from: Array::make(capacity, 0),
     to: Array::make(capacity, 0),
     head: Array::make(capacity, 0),
+    counts: None,
+    ranks: None,
     pairs: None,
     attrs: None,
     tags: None,
@@ -206,8 +210,7 @@ fn tag_end(source : String, from : Int32) -> (Int32, Bool) {
       code = code_at(source, i)
     }
     if code == 34 || code == 39 {
-      let quote = if code == 34 { "\"" } else { "'" }
-      let close = find_from(source, quote, i + 1)
+      let close = quoted_end(source, code, i + 1)
       if close == -1 {
         return (-1, slash)
       }
@@ -227,6 +230,36 @@ fn tag_end(source : String, from : Int32) -> (Int32, Bool) {
     }
   }
   (-1, slash)
+}
+
+///|
+/// The offset of the code unit closing a quoted attribute value.
+///
+/// Attribute values are short, so the first few code units are scanned
+/// directly; only a value longer than `QUOTED_HEAD` falls back to the
+/// vectorized search in the core library.
+const QUOTED_HEAD = 32
+
+///|
+fn quoted_end(source : String, quote : Int32, from : Int32) -> Int32 {
+  let length = source.length()
+  let head = if from + QUOTED_HEAD < length {
+    from + QUOTED_HEAD
+  } else {
+    length
+  }
+  let mut i = from
+  while i < head {
+    if unsafe_code_at(source, i) == quote {
+      return i
+    }
+    i += 1
+  }
+  if head == length {
+    return -1
+  }
+  let token = if quote == 34 { "\"" } else { "'" }
+  find_from(source, token, head)
 }
 
 ///|
@@ -288,6 +321,31 @@ fn closing(source : String, name : String, from : Int32) -> Int32 {
     at += 2
   }
   source.length()
+}
+
+///|
+/// Build the element-sibling index (`counts` and `ranks`) on first use.
+///
+/// `ranks[id]` is the one-based position of an element among its parent's
+/// element children; `counts[parent]` is that parent's total element children.
+/// The arrays are built in document order, so a parent's counter is complete
+/// before any query reads it.
+fn sibling_index(tree : Tree) -> Unit {
+  if tree.ranks is Some(_) {
+    return
+  }
+  let counts : Array[Int32] = Array::make(tree.size, 0)
+  let ranks : Array[Int32] = Array::make(tree.size, 0)
+  for id in 1..<tree.size {
+    if tree.kind[id] == Kind::Element {
+      let parent = tree.parent[id]
+      let at = counts[parent] + 1
+      counts[parent] = at
+      ranks[id] = at
+    }
+  }
+  tree.counts = Some(counts)
+  tree.ranks = Some(ranks)
 }
 
 ///|
@@ -396,35 +454,38 @@ pub fn build(source : String, foreign~ : Bool = false) -> Tree {
             unsafe_code_at(source, j) != 47 {
         j += 1
       }
-      let (interned, interned_flags) = tag_info(source, lt + 2, j)
-      let name = interned
-      if (interned_flags & IS_VOID) != 0 {
-        if name == "br" {
-          let _ = builder.add(
-            Kind::Element,
-            "br",
-            lt,
-            end + 1,
-            end + 1,
-            end + 1,
-            end,
-          )
-        }
-        continue
-      }
+      // Close tags normally match the innermost open element, so compare the
+      // source slice against the open names first and intern only when the
+      // scan fails; interning is the most expensive step of a tag.
       let mut pos = builder.stack.length() - 1
-      while pos > 0 && !same_tag(builder.tree.name[builder.stack[pos]], name) {
+      while pos > 0 &&
+            !same_ascii(
+              source,
+              lt + 2,
+              j,
+              builder.tree.name[builder.stack[pos]],
+            ) {
         pos -= 1
+      }
+      let mut name = ""
+      if pos == 0 {
+        name = tag_name(source, lt + 2, j)
+        let mut retry = builder.stack.length() - 1
+        while retry > 0 &&
+              !same_tag(builder.tree.name[builder.stack[retry]], name) {
+          retry -= 1
+        }
+        pos = retry
       }
       if pos > 0 {
         while builder.stack.length() - 1 > pos {
           builder.pop(lt, lt)
         }
         builder.pop(end + 1, lt)
-      } else if name == "p" {
+      } else if name == "br" || name == "p" {
         let _ = builder.add(
           Kind::Element,
-          "p",
+          name,
           lt,
           end + 1,
           end + 1,

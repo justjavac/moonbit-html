@@ -22,6 +22,37 @@ pub fn find_pair(
 }
 
 ///|
+/// The index of a key in a flat key/value array, matched without regard to
+/// ASCII case, or -1.
+///
+/// Stored names are already lowercase, so folding the query's code units while
+/// comparing avoids the temporary string that `to_lower` would allocate on
+/// every lookup.
+pub fn find_pair_ci(
+  list : Array[String],
+  key : String,
+  stride~ : Int32 = 2,
+) -> Int32 {
+  let length = key.length()
+  let mut i = 0
+  while i < list.length() {
+    let name = list[i]
+    if name.length() == length {
+      let mut at = 0
+      while at < length &&
+            name.unsafe_get(at).to_int() == lower_ascii(unsafe_code_at(key, at)) {
+        at += 1
+      }
+      if at == length {
+        return i
+      }
+    }
+    i += stride
+  }
+  -1
+}
+
+///|
 /// The element's attributes as a flat `[name, value, ...]` array, decoded and lowercase.
 pub fn pairs(tree : Tree, id : Int32) -> Array[String] {
   if tree.pairs is Some(cache) && cache[id] is Some(cached) {
@@ -150,9 +181,11 @@ pub fn spans(tree : Tree, id : Int32) -> Array[String] {
 
 ///|
 /// The decoded value of one attribute, or `None` when absent.
+///
+/// `key` is matched without regard to ASCII case.
 pub fn attribute(tree : Tree, id : Int32, key : String) -> String? {
   let list = pairs(tree, id)
-  let at = find_pair(list, key)
+  let at = find_pair_ci(list, key)
   if at == -1 {
     None
   } else {

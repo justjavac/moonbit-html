@@ -107,6 +107,49 @@ pub(all) struct Position {
 }
 
 ///|
+/// The kind of a node, as reported by `Cursor::kind`.
+///
+/// `Node` carries the same distinction through its constructors; the separate
+/// enum lets a cursor describe a node without wrapping it in a handle.
+#derive(Eq, Debug)
+pub(all) enum NodeKind {
+  Document
+  Element
+  Text
+  Comment
+  Directive
+}
+
+///|
+/// A position in a document, addressed by node id.
+///
+/// A cursor is a small value: moving one allocates nothing, so walking a tree
+/// with `Document::walk` or `Element::walk` costs no per-node heap objects.
+/// Wrap a position in a handle with `element` or `node` only where content is
+/// actually needed.
+///
+/// ```mbt nocheck
+/// let doc = @html.parse("<ul><li>a</li></ul>")
+/// let list = doc.cursor().first_child().unwrap()
+/// list.element().unwrap().name() // "ul"
+/// ```
+pub struct Cursor {
+  priv ctx : Context
+  priv id : Int32
+}
+
+///|
+/// A read-only view of an element's attributes.
+///
+/// The view borrows the document's cached `[name, value, ...]` pairs: creating
+/// it copies nothing, and it stays valid for as long as the document does.
+/// Names are lowercase; values are entity-decoded. Use `to_map` to obtain an
+/// independent, mutable map.
+pub struct Attributes {
+  priv pairs : Array[String]
+}
+
+///|
 /// A CSS selector list compiled by `Selector::parse`.
 ///
 /// Compiling once and reusing the value with `find_with`, `all_with`,
@@ -329,6 +372,115 @@ pub fn Document::children(self : Document) -> Array[Node] {
 }
 
 ///|
+/// A cursor at the document root.
+pub fn Document::cursor(self : Document) -> Cursor {
+  { ctx: self.ctx, id: 0, }
+}
+
+///|
+/// Visit every descendant node in document order.
+///
+/// The visit callback receives a cursor, which allocates nothing; a full walk
+/// therefore creates no per-node heap objects. `children` and `node` remain the
+/// way to materialize handles for the nodes that matter.
+///
+/// ```mbt nocheck
+/// let mut elements = 0
+/// @html.parse("<ul><li>a</li></ul>").walk(cursor => {
+///   if cursor.element() is Some(_) {
+///     elements += 1
+///   }
+/// })
+/// ```
+pub fn Document::walk(self : Document, visit : (Cursor) -> Unit) -> Unit {
+  walk_nodes(self.ctx, 0, visit)
+}
+
+///|
+/// The cursor's node kind.
+pub fn Cursor::kind(self : Cursor) -> NodeKind {
+  match self.ctx.tree.kind[self.id] {
+    Document => NodeKind::Document
+    Element => NodeKind::Element
+    Text => NodeKind::Text
+    Comment => NodeKind::Comment
+    Directive => NodeKind::Directive
+  }
+}
+
+///|
+/// The element at this position, or `None` when the node is not an element.
+pub fn Cursor::element(self : Cursor) -> Element? {
+  match self.ctx.tree.kind[self.id] {
+    Element => Some({ ctx: self.ctx, id: self.id, })
+    _ => None
+  }
+}
+
+///|
+/// The node at this position, or `None` for the document root.
+///
+/// Unlike the cursor itself, a `Node` handle is a heap object.
+pub fn Cursor::node(self : Cursor) -> Node? {
+  match self.ctx.tree.kind[self.id] {
+    Document => None
+    _ => Some(wrap(self.ctx, self.id))
+  }
+}
+
+///|
+/// The first child of this position, or `None` when it has none.
+pub fn Cursor::first_child(self : Cursor) -> Cursor? {
+  let next = self.id + 1
+  if next < self.ctx.tree.stop[self.id] {
+    Some({ ctx: self.ctx, id: next, })
+  } else {
+    None
+  }
+}
+
+///|
+/// The next sibling of this position, or `None` at the end of the parent.
+pub fn Cursor::next_sibling(self : Cursor) -> Cursor? {
+  let tree = self.ctx.tree
+  let parent = tree.parent[self.id]
+  if parent < 0 {
+    return None
+  }
+  let next = tree.stop[self.id]
+  if next < tree.stop[parent] {
+    Some({ ctx: self.ctx, id: next, })
+  } else {
+    None
+  }
+}
+
+///|
+/// The parent position, or `None` for the document root.
+pub fn Cursor::parent(self : Cursor) -> Cursor? {
+  let parent = self.ctx.tree.parent[self.id]
+  if parent < 0 {
+    None
+  } else {
+    Some({ ctx: self.ctx, id: parent, })
+  }
+}
+
+///|
+/// Visit every descendant of `root` in document order.
+///
+/// Node ids are assigned in document order and a subtree occupies the
+/// contiguous range `(root, stop[root))`, so the walk is a plain index scan.
+fn walk_nodes(ctx : Context, root : Int32, visit : (Cursor) -> Unit) -> Unit {
+  let stop = ctx.tree.stop[root]
+  let mut id = root + 1
+  while id < stop {
+    visit({ ctx, id, })
+    id += 1
+  }
+}
+
+///|
 /// The first element matching `selector` in source order, or `None`.
 ///
 /// Raises `SelectorError` for a malformed or unsupported selector.
@@ -462,12 +614,99 @@ pub fn Element::children(self : Element) -> Array[Node] {
 }
 
 ///|
-/// An independent map of the element's attributes.
+/// A cursor at this element.
+pub fn Element::cursor(self : Element) -> Cursor {
+  { ctx: self.ctx, id: self.id, }
+}
+
+///|
+/// Visit every descendant of this element in document order, the element
+/// itself excluded.
+pub fn Element::walk(self : Element, visit : (Cursor) -> Unit) -> Unit {
+  walk_nodes(self.ctx, self.id, visit)
+}
+
+///|
+/// The element's attributes as a read-only view.
 ///
-/// Keys are lowercase and values are entity-decoded. The returned map is a
-/// copy: mutating it does not affect the document.
-pub fn Element::attributes(self : Element) -> Map[String, String] {
-  @internal.attributes(self.ctx.tree, self.id).copy()
+/// The view borrows the document's cached pairs, so calling it copies nothing;
+/// it stays valid for as long as the document does. Names are lowercase and
+/// values are entity-decoded. Use `Attributes::to_map` when an independent,
+/// mutable map is needed.
+///
+/// ```mbt nocheck
+/// let attrs = @html.parse("<a href=\"/x\" class=\"c\">t</a>").find("a").unwrap().attributes()
+/// attrs.get("class") // Some("c")
+/// ```
+pub fn Element::attributes(self : Element) -> Attributes {
+  { pairs: @internal.pairs(self.ctx.tree, self.id), }
+}
+
+///|
+/// The number of attributes.
+pub fn Attributes::length(self : Attributes) -> Int32 {
+  self.pairs.length() / 2
+}
+
+///|
+/// Whether the element has no attributes.
+pub fn Attributes::is_empty(self : Attributes) -> Bool {
+  self.pairs.is_empty()
+}
+
+///|
+/// The decoded value of an attribute, matched without regard to ASCII case,
+/// or `None` when absent.
+///
+/// A present-but-empty attribute such as `disabled` returns `Some("")`.
+pub fn Attributes::get(self : Attributes, name : String) -> String? {
+  let at = @internal.find_pair_ci(self.pairs, name)
+  if at == -1 {
+    None
+  } else {
+    Some(self.pairs[at + 1])
+  }
+}
+
+///|
+/// Whether the attribute is present, matched without regard to ASCII case.
+pub fn Attributes::has(self : Attributes, name : String) -> Bool {
+  self.get(name) is Some(_)
+}
+
+///|
+/// Call `visit` with every attribute name and value, in source order.
+pub fn Attributes::each(
+  self : Attributes,
+  visit : (String, String) -> Unit,
+) -> Unit {
+  let mut i = 0
+  while i < self.pairs.length() {
+    visit(self.pairs[i], self.pairs[i + 1])
+    i += 2
+  }
+}
+
+///|
+/// An independent, mutable copy of the attributes as a map.
+pub fn Attributes::to_map(self : Attributes) -> Map[String, String] {
+  let output : Map[String, String] = Map([])
+  let mut i = 0
+  while i < self.pairs.length() {
+    output[self.pairs[i]] = self.pairs[i + 1]
+    i += 2
+  }
+  output
+}
+
+///|
+pub impl Eq for Attributes with fn equal(self, other) {
+  self.pairs == other.pairs
+}
+
+///|
+pub impl Debug for Attributes with fn to_repr(self) {
+  Repr::Repr("Attributes(\{self.length()})")
 }
 
 ///|
@@ -476,7 +715,7 @@ pub fn Element::attributes(self : Element) -> Map[String, String] {
 ///
 /// A present-but-empty attribute such as `disabled` returns `Some("")`.
 pub fn Element::get_attr(self : Element, name : String) -> String? {
-  @internal.attribute(self.ctx.tree, self.id, name.to_lower())
+  @internal.attribute(self.ctx.tree, self.id, name)
 }
 
 ///|

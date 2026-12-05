@@ -16,6 +16,18 @@ pub suberror SelectorError {
 }
 
 // Types and methods
+pub struct Attributes {
+  // private fields
+}
+pub fn Attributes::each(Self, (String, String) -> Unit) -> Unit
+pub fn Attributes::get(Self, String) -> String?
+pub fn Attributes::has(Self, String) -> Bool
+pub fn Attributes::is_empty(Self) -> Bool
+pub fn Attributes::length(Self) -> Int32
+pub fn Attributes::to_map(Self) -> Map[String, String]
+pub impl Eq for Attributes
+pub impl @debug.Debug for Attributes
+
 pub struct Comment {
   // private fields
 }
@@ -28,6 +40,16 @@ pub fn Comment::value(Self) -> String
 pub impl Stringify for Comment
 pub impl Eq for Comment
 pub impl @debug.Debug for Comment
+
+pub struct Cursor {
+  // private fields
+}
+pub fn Cursor::element(Self) -> Element?
+pub fn Cursor::first_child(Self) -> Self?
+pub fn Cursor::kind(Self) -> NodeKind
+pub fn Cursor::next_sibling(Self) -> Self?
+pub fn Cursor::node(Self) -> Node?
+pub fn Cursor::parent(Self) -> Self?
 
 pub struct Directive {
   // private fields
@@ -48,6 +70,7 @@ pub struct Document {
 pub fn Document::all(Self, String) -> Array[Element] raise SelectorError
 pub fn Document::all_with(Self, Selector) -> Array[Element]
 pub fn Document::children(Self) -> Array[Node]
+pub fn Document::cursor(Self) -> Cursor
 pub fn Document::end(Self) -> Int32
 pub fn Document::find(Self, String) -> Element? raise SelectorError
 pub fn Document::find_with(Self, Selector) -> Element?
@@ -56,6 +79,7 @@ pub fn Document::source(Self) -> String
 pub fn Document::start(Self) -> Int32
 pub fn Document::stringify(Self) -> String
 pub fn Document::text(Self) -> String
+pub fn Document::walk(Self, (Cursor) -> Unit) -> Unit
 pub impl Stringify for Document
 pub impl Eq for Document
 pub impl @debug.Debug for Document
@@ -65,10 +89,11 @@ pub struct Element {
 }
 pub fn Element::all(Self, String) -> Array[Self] raise SelectorError
 pub fn Element::all_with(Self, Selector) -> Array[Self]
-pub fn Element::attributes(Self) -> Map[String, String]
+pub fn Element::attributes(Self) -> Attributes
 pub fn Element::children(Self) -> Array[Node]
 pub fn Element::closest(Self, String) -> Self? raise SelectorError
 pub fn Element::closest_with(Self, Selector) -> Self?
+pub fn Element::cursor(Self) -> Cursor
 pub fn Element::document(Self) -> Document
 pub fn Element::end(Self) -> Int32
 pub fn Element::find(Self, String) -> Self? raise SelectorError
@@ -83,6 +108,7 @@ pub fn Element::parent(Self) -> Parent
 pub fn Element::start(Self) -> Int32
 pub fn Element::stringify(Self) -> String
 pub fn Element::text(Self) -> String
+pub fn Element::walk(Self, (Cursor) -> Unit) -> Unit
 pub impl Stringify for Element
 pub impl Eq for Element
 pub impl @debug.Debug for Element
@@ -100,6 +126,15 @@ pub fn Node::parent(Self) -> Parent
 pub fn Node::start(Self) -> Int32
 pub fn Node::stringify(Self) -> String
 pub impl Stringify for Node
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NodeKind {
+  Document
+  Element
+  Text
+  Comment
+  Directive
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Parent {

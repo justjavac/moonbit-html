@@ -16,7 +16,7 @@ test "mutable selectors and reads agree with immutable handles" {
   assert_eq(left.length(), right.length())
   for i in 0..<left.length() {
     assert_eq(right[i].name(), left[i].name())
-    assert_eq(right[i].attributes(), left[i].attributes())
+    assert_eq(right[i].attributes(), left[i].attributes().to_map())
     assert_eq(right[i].text(), left[i].text())
     assert_eq(right[i].html(), left[i].html())
   }

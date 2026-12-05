@@ -82,9 +82,15 @@ test "element names, ranges, and attributes" {
   assert_false(a.has_attr("constructor"))
   let link = doc.find("link").unwrap()
   let attrs = link.attributes()
+  assert_eq(attrs.length(), 2)
   assert_eq(attrs.get("rel"), Some("canonical"))
+  assert_eq(attrs.get("REL"), Some("canonical"))
   assert_eq(attrs.get("href"), Some("https://example.com/?a=1&b=2"))
-  attrs["rel"] = "changed"
+  assert_eq(attrs.get("missing"), None)
+  assert_true(attrs.has("rel"))
+  assert_false(attrs.is_empty())
+  let map = attrs.to_map()
+  map["rel"] = "changed"
   assert_eq(link.get_attr("rel"), Some("canonical"))
 }
 
