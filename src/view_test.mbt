@@ -103,3 +103,33 @@ test "walk on an element excludes the element itself" {
   assert_eq(elements, 2)
   assert_eq(texts, 2)
 }
+
+///|
+test "cursor starts at an element" {
+  let doc = @html.parse("<ul><li>a</li></ul>")
+  let list = doc.find("ul").unwrap()
+  let at = list.cursor()
+  assert_eq(at.kind(), @html.NodeKind::Element)
+  assert_eq(at.element().unwrap(), list)
+  assert_eq(at.first_child().unwrap().kind(), @html.NodeKind::Element)
+}
+
+///|
+test "cursor reports a directive node" {
+  let doc = @html.parse("<!doctype html><p>x</p>")
+  let first = doc.cursor().first_child().unwrap()
+  assert_eq(first.kind(), @html.NodeKind::Directive)
+  assert_true(first.element() is None)
+}
+
+///|
+test "attributes debug representation reports the count" {
+  let doc = @html.parse(view_source)
+  let attrs = doc.find("div").unwrap().attributes()
+  debug_inspect(
+    attrs,
+    content=(
+      #|"Attributes(3)"
+    ),
+  )
+}
