@@ -8,13 +8,13 @@ Measurements use `moon bench --release`; each reported time is the runner's mean
 
 Compared versions:
 
-- `justjavac/html` 0.1.3 (the run recorded in the tables below; 0.2.0 keeps the same parser and changes only the attribute and traversal API)
+- `justjavac/html` 0.2.0 (this module)
 - `moonbit-community/html` 0.2.4
 - `bobzhang/html_parser` 0.2.3
 
 `marianoguerra/html` and `Milky2018/html` were part of the comparison until their published releases were left behind by the toolchain: nightly no longer accepts their legacy JSON manifests. Their upstream repositories have already migrated, so they return as soon as new versions are published.
 
-Environment: MoonBit nightly toolchain (0.1.20261118), Node.js 22 for the JS backend, measured in GitHub Actions on ubuntu-latest, windows-latest, and macos-latest. The tables below are from the ubuntu-latest run; all three platforms are published as CI artifacts.
+Environment: MoonBit nightly toolchain (0.1.20261204), Node.js 22 for the JS backend, measured in GitHub Actions on ubuntu-latest, windows-latest, and macos-latest. The tables below are from the ubuntu-latest run of 0.2.0 on `main` (run 47479651021); all three platforms are published as CI artifacts.
 
 These libraries do not implement identical tree-construction semantics: `moonbit-community/html` performs WHATWG document construction and `bobzhang/html_parser` is a larger parser/sanitizer toolkit. The tables compare the same input operation, not feature-equivalent implementations.
 
@@ -24,10 +24,10 @@ Mean time to parse the page and keep a result derived from its tree.
 
 | Implementation | native | JS | Wasm |
 | --- | ---: | ---: | ---: |
-| **justjavac/html** | **236.17 µs** | **614.22 µs** | **636.16 µs** |
-| justjavac/html mutable | 707.37 µs (3.0×) | 765.52 µs (1.2×) | 1.30 ms (2.0×) |
-| moonbit-community/html | 104.39 ms (442×) | 32.01 ms (52×) | 139.58 ms (219×) |
-| bobzhang/html_parser | 4.67 ms (20×) | 24.18 ms (39×) | 26.25 ms (41×) |
+| **justjavac/html** | **206.90 µs** | **547.72 µs** | **508.52 µs** |
+| justjavac/html mutable | 696.38 µs (3.4×) | 662.41 µs (1.2×) | 1.07 ms (2.1×) |
+| moonbit-community/html | 107.56 ms (520×) | 32.52 ms (59×) | 135.87 ms (267×) |
+| bobzhang/html_parser | 4.37 ms (21×) | 24.89 ms (45×) | 18.57 ms (37×) |
 
 ## Parse and stringify
 
@@ -35,10 +35,10 @@ Mean time to parse and serialize the complete document without edits.
 
 | Implementation | native | JS | Wasm |
 | --- | ---: | ---: | ---: |
-| **justjavac/html** | **237.46 µs** | **612.13 µs** | **664.31 µs** |
-| justjavac/html mutable | 702.64 µs (3.0×) | 772.80 µs (1.3×) | 1.30 ms (2.0×) |
-| moonbit-community/html | 105.26 ms (443×) | 32.60 ms (53×) | 139.94 ms (211×) |
-| bobzhang/html_parser | 8.21 ms (35×) | 37.57 ms (61×) | 30.48 ms (46×) |
+| **justjavac/html** | **206.21 µs** | **558.54 µs** | **504.56 µs** |
+| justjavac/html mutable | 698.49 µs (3.4×) | 668.64 µs (1.2×) | 1.08 ms (2.1×) |
+| moonbit-community/html | 105.76 ms (513×) | 34.95 ms (63×) | 137.00 ms (272×) |
+| bobzhang/html_parser | 7.85 ms (38×) | 39.29 ms (70×) | 28.45 ms (56×) |
 
 The immutable serializer copies directly from the original source, while mutable mode materializes node states — the two modes have different tradeoffs.
 
@@ -48,11 +48,13 @@ Additional `justjavac/html` workloads from the same run:
 
 | Workload | native | JS | Wasm |
 | --- | ---: | ---: | ---: |
-| parse and read all attributes/text | 938.36 µs | 1.62 ms | 2.46 ms |
-| precompiled ordinary selectors | 12.99 µs | 16.91 µs | 38.51 µs |
-| structural selectors, 10 queries | 1.71 ms | 3.82 ms | 5.59 ms |
-| ordinary selectors, mutable | 75.00 µs | 191.38 µs | 188.84 µs |
-| structural selectors, mutable, 10 queries | 1.42 ms | 2.75 ms | 6.87 ms |
+| parse and read all attributes/text | 529.28 µs | 1.22 ms | 1.57 ms |
+| precompiled ordinary selectors | 13.08 µs | 17.46 µs | 32.68 µs |
+| structural selectors, 10 queries | 378.77 µs | 721.19 µs | 790.70 µs |
+| ordinary selectors, mutable | 75.24 µs | 193.94 µs | 111.12 µs |
+| structural selectors, mutable, 10 queries | 1.45 ms | 2.76 ms | 3.01 ms |
+
+The `read all` row is where 0.2.0 moved most: 938.36 µs → 529.28 µs natively, 1.62 ms → 1.22 ms on JS, and 2.46 ms → 1.57 ms on Wasm. Almost all of that is `Element::attributes` returning a borrowed view instead of copying a map per element; the rest is the faster parse, which every row here includes. The structural rows also dropped because `:nth-child` reads the lazy sibling index instead of rescanning the children of each parent.
 
 ## Optimization comparison
 
@@ -133,7 +135,7 @@ The parser used to ship a C stub (`find_native.c`) that searched single code uni
 
 The nightly toolchain fixed that regression, and its core find is SIMD-accelerated on both the native and wasm targets (2–7 µs per 64 Ki scan on all three operating systems). The C stub and all per-target search code were therefore removed: every backend now uses the same pure-MoonBit call to the core library. The full cross-backend, cross-platform evidence lives in [mbt-indexof-bench](https://github.com/justjavac/mbt-indexof-bench).
 
-The results above were measured after the removal: on the same Windows machine, native parse of this page dropped from 1.06 ms (stable toolchain with the C stub) to ~320 µs (nightly, pure MoonBit), and the ubuntu CI run above measures 236.17 µs — native is the fastest backend again.
+The results above were measured after the removal: on the same Windows machine, native parse of this page dropped from 1.06 ms (stable toolchain with the C stub) to ~320 µs (nightly, pure MoonBit), and the ubuntu CI run above measures 206.90 µs — native is the fastest backend again.
 
 ## Reproduce
 
