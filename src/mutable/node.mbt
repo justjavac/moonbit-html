@@ -31,6 +31,7 @@ pub suberror HtmlError {
 /// doc.find("li").unwrap().set_attr("class", "first")
 /// doc.stringify() // "<ul><li class=\"first\">a</li></ul>"
 /// ```
+#warnings("-pub_struct_all_private")
 pub struct Document {
   priv state : State
 }
@@ -41,24 +42,28 @@ pub struct Document {
 /// The handle stays valid after edits elsewhere in the document. Once the
 /// node is detached by `remove` or `replace`, further edits through this
 /// handle have no effect and `parent` returns `None`.
+#warnings("-pub_struct_all_private")
 pub struct Element {
   priv state : State
 }
 
 ///|
 /// A mutable handle to a text node, including foreign-content CDATA sections.
+#warnings("-pub_struct_all_private")
 pub struct Text {
   priv state : State
 }
 
 ///|
 /// A mutable handle to a normal or bogus comment node.
+#warnings("-pub_struct_all_private")
 pub struct Comment {
   priv state : State
 }
 
 ///|
 /// A mutable handle to a doctype declaration.
+#warnings("-pub_struct_all_private")
 pub struct Directive {
   priv state : State
 }

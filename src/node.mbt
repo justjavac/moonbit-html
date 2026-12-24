@@ -29,6 +29,7 @@ fn Context::new(tree : @internal.Tree) -> Context {
 /// let doc = @html.parse("<p>Hello &amp; goodbye</p>")
 /// doc.find("p").unwrap().text() // "Hello & goodbye"
 /// ```
+#warnings("-pub_struct_all_private")
 pub struct Document {
   priv ctx : Context
 }
@@ -40,6 +41,7 @@ pub struct Document {
 /// costs nothing, and two handles compare equal (`Eq`) exactly when they point
 /// at the same node of the same document. Offsets returned by `start` and
 /// `end` are zero-based UTF-16 code-unit offsets into the original source.
+#warnings("-pub_struct_all_private")
 pub struct Element {
   priv ctx : Context
   priv id : Int32
@@ -50,6 +52,7 @@ pub struct Element {
 ///
 /// `value` returns the entity-decoded content, while `stringify` returns the
 /// exact original source slice.
+#warnings("-pub_struct_all_private")
 pub struct Text {
   priv ctx : Context
   priv id : Int32
@@ -59,6 +62,7 @@ pub struct Text {
 /// A handle to a normal or bogus comment node.
 ///
 /// `value` returns the comment content without the `<!--` and `-->` markers.
+#warnings("-pub_struct_all_private")
 pub struct Comment {
   priv ctx : Context
   priv id : Int32
@@ -69,6 +73,7 @@ pub struct Comment {
 ///
 /// `value` returns the raw content of the declaration, e.g. `doctype html`
 /// for `<!doctype html>`.
+#warnings("-pub_struct_all_private")
 pub struct Directive {
   priv ctx : Context
   priv id : Int32
@@ -133,6 +138,7 @@ pub(all) enum NodeKind {
 /// let list = doc.cursor().first_child().unwrap()
 /// list.element().unwrap().name() // "ul"
 /// ```
+#warnings("-pub_struct_all_private")
 pub struct Cursor {
   priv ctx : Context
   priv id : Int32
@@ -145,6 +151,7 @@ pub struct Cursor {
 /// it copies nothing, and it stays valid for as long as the document does.
 /// Names are lowercase; values are entity-decoded. Use `to_map` to obtain an
 /// independent, mutable map.
+#warnings("-pub_struct_all_private")
 pub struct Attributes {
   priv pairs : Array[String]
 }
@@ -155,6 +162,7 @@ pub struct Attributes {
 /// Compiling once and reusing the value with `find_with`, `all_with`,
 /// `matches_with`, and `closest_with` skips re-parsing the selector text on
 /// every query and enables precomputed candidate-tag lookups.
+#warnings("-pub_struct_all_private")
 pub struct Selector {
   priv compiled : @internal.Selector
 }
